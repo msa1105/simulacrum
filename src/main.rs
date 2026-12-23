@@ -1029,6 +1029,7 @@ mod tests {
         let port = mine.local_addr().unwrap().port();
         assert!(host::listeners().contains(&(port, process::id())));
         let me = host::procs().into_iter().find(|p| p.pid == process::id()).unwrap();
+        assert_eq!(host::procs().iter().filter(|p| p.cmd == me.cmd).count(), 1); // its threads are not listed as programs
         assert!(me.cwd.is_some() && !me.cmd.is_empty() && me.resident > 0);
         assert!(host::memory().0 > host::memory().1 && host::memory().1 > 0 && host::cores() > 0);
     }

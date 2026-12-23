@@ -21,7 +21,8 @@ pub fn procs() -> Vec<Proc> {
         cwd: p.cwd().map(PathBuf::from),
         resident: (p.memory() >> 20) as i64,
     };
-    sys.processes().values().map(proc).collect()
+    // On Linux every thread is listed as a program too: an emulator was counted 130 times.
+    sys.processes().values().filter(|p| p.thread_kind().is_none()).map(proc).collect()
 }
 
 /// This PC's memory in MB: (all of it, what is free for programs now).
