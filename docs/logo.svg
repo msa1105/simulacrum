@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Simulacrum logo">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c5cff"/><stop offset="1" stop-color="#22c1c3"/></linearGradient></defs>
+  <rect x="14" y="26" width="44" height="80" rx="10" fill="none" stroke="url(#g)" stroke-width="5" opacity=".35"/>
+  <rect x="30" y="18" width="44" height="80" rx="10" fill="none" stroke="url(#g)" stroke-width="5" opacity=".65"/>
+  <rect x="46" y="10" width="48" height="88" rx="11" fill="url(#g)"/>
+  <rect x="52" y="18" width="36" height="72" rx="6" fill="#fff" opacity=".92"/>
+  <rect x="63" y="21" width="14" height="4" rx="2" fill="url(#g)"/>
+</svg>
