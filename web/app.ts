@@ -6,7 +6,7 @@ interface Server { name: string; port: number; expo: boolean }
 interface Avd { name: string; status: 'booting' | 'ready'; ram: number; cores: number; quota: number }
 /** One of Apple's iOS simulators, which only a Mac with Xcode has. */
 interface Sim { name: string; udid: string; booted: boolean }
-interface State { ios: Sim[]; servers: Server[]; avds: Avd[]; host: { ram: number; usable: number; limits: boolean; threads: number; cores: number; single: number; multi: number } }
+interface State { ios: Sim[]; servers: Server[]; avds: Avd[]; host: { ram: number; usable: number; threads: number; cores: number; single: number; multi: number } }
 type Level = 'off' | 'medium' | 'heavy';
 interface Box extends HTMLDivElement { size: [number, number]; fit(): void; fold?(open: boolean): void }
 interface Card {
@@ -37,7 +37,7 @@ const defaults = { app: '', scale: 0.6, sync: false, route: '', load: 'off' as L
   shown: ['iPhone 18 Pro', 'iPhone SE (2020, 2022)', 'Galaxy S26 Ultra'] };
 const prefs: typeof defaults = { ...defaults, ...JSON.parse(localStorage.portal2 || '{}') };
 const save = () => { localStorage.portal2 = JSON.stringify(prefs); };
-let state: State = { ios: [], servers: [], avds: [], host: { ram: 0, usable: 0, limits: true, threads: 4, cores: 4, single: 1, multi: 1 } }, pictures: string[] = [];
+let state: State = { ios: [], servers: [], avds: [], host: { ram: 0, usable: 0, threads: 4, cores: 4, single: 1, multi: 1 } }, pictures: string[] = [];
 const cards = new Map<string, Card>(), building = new Set<string>();
 const app = () => state.servers.find((a) => a.name === prefs.app);
 const gb = (mb: number) => (mb / 1024).toFixed(1).replace('.0', '');
@@ -528,8 +528,7 @@ async function androidCard(name: string): Promise<Card> {
       const android: ['real', string, string] = ['real', 'Android 16', 'Real Android running in an emulator. Every phone gets standard Android 16, not the version or the maker\'s skin it shipped with.'];
       const cores: ['real', string, string] = ['real', has.cores < real ? `${has.cores} of ${real} cores` : `${has.cores} cores`,
         has.cores < real ? `This PC has ${state.host.cores} processor cores, so the emulator cannot give the phone all ${real}.` : 'The emulator gives Android this many processor cores.'];
-      const unlimited: ['none', string, string] = chip && !state.host.limits ? ['none', 'speed not simulated', `Only Linux can hold an emulator's cores back to a chip's speed. Here the phone runs at the emulator's full speed, which may be faster or slower than a real ${dev.chip}.`]
-        : ['none', chip ? 'slower than the real phone' : 'no speed limit', chip ? `Nothing is held back, and the emulator is still slower than a real ${dev.chip}: it draws the screen through this PC. Expect about 40 frames a second where the phone does 60 to 120, so do not judge this phone's smoothness here.` : 'Runs at this PC\'s full speed.'];
+      const unlimited: ['none', string, string] = ['none', chip ? 'slower than the real phone' : 'no speed limit', chip ? `Nothing is held back, and the emulator is still slower than a real ${dev.chip}: it draws the screen through this PC. Expect about 40 frames a second where the phone does 60 to 120, so do not judge this phone's smoothness here.` : 'Runs at this PC\'s full speed.'];
       const speed = (quota: number, text: string): ['approx', string, string] => ['approx', text,
         `Each of the phone's cores is held to ${quota}% of a PC core, to match the chip's benchmark score against what an emulator manages on this PC with no limit. It is PC cores slowed down, not the chip itself.${quota <= SLOWEST ? ` This is the slowest the emulator stays usable at: the real ${dev.chip} is slower still.` : ''}`];
       if (!info) {

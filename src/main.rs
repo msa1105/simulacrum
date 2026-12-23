@@ -46,6 +46,9 @@ struct Portal {
     /// Speed limits (percent of a PC core for each of the phone's cores) waiting for their emulator to finish
     /// booting: a limited boot would take many minutes.
     quotas: Mutex<HashMap<String, u32>>,
+    /// Whether a phone is slowed from inside Android. Only Linux can hold an emulator's cores back from outside (with
+    /// control groups, through systemd); SIMULACRUM_SPEED=android uses the inside way there too.
+    inside: bool,
     booting: Mutex<()>,
     shells: Mutex<HashMap<String, ChildStdin>>,
     consoles: Mutex<HashMap<String, TcpStream>>,
@@ -75,6 +78,7 @@ fn main() -> io::Result<()> {
             .unwrap_or((2650, 10000)),
         probed: Mutex::default(),
         quotas: Mutex::default(),
+        inside: !cfg!(target_os = "linux") || env::var("SIMULACRUM_SPEED").is_ok_and(|v| v == "android"),
         booting: Mutex::default(),
         shells: Mutex::default(),
         consoles: Mutex::default(),
@@ -245,8 +249,22 @@ fn proxy(p: &Portal, mut client: TcpStream) -> io::Result<()> {
     client.shutdown(Shutdown::Both)
 }
 
-/// Whether an emulator's cores can be held to a phone's speed: only Linux has the control groups for it.
-const LIMITS: bool = cfg!(target_os = "linux");
+/// The task that slows a phone from inside Android: see the file.
+const SPEED: &str = include_str!("speed.sh");
+
+/// What sets a phone's speed limit inside Android: one real-time task for each core, each taking its core for
+/// `percent`'s share of what the phone's programs use. It reports "slowed" once they all run. 0 only stops them.
+fn speed_commands(percent: u32) -> String {
+    // Stops the last limit first. (The pattern is written so that it does not match a shell that was handed it.)
+    let mut c = String::from("su 0 pkill -f 'simulacrum-speed[.]sh'\nsetprop debug.simulacrum.quota 0\n");
+    if percent > 0 && percent < 100 {
+        let burn = (100 - percent) * 125; // microseconds of each 12.5 ms, at full use
+        c += &format!(
+            "f=/data/local/tmp/simulacrum-speed\ncat > $f.sh <<'END'\n{SPEED}END\nsu 0 sh -c \"[ -p $f.wait ] || mkfifo $f.wait\"\nc=0; while [ $c -lt $(nproc) ]; do su 0 setsid chrt -f 50 taskset $(printf %x $((1 << c))) sh $f.sh $c {burn} </dev/null >/dev/null 2>&1 & c=$((c + 1)); done\nsleep 1\n[ $(pgrep -f 'simulacrum-speed[.]sh' | wc -l) -ge $(nproc) ] && setprop debug.simulacrum.quota {percent} && echo slowed\n"
+        );
+    }
+    c
+}
 
 #[cfg(target_os = "linux")]
 fn cgroup(pid: u32) -> PathBuf {
@@ -569,7 +587,8 @@ fn avd_config(template: &str, w: u32, h: u32, density: u32) -> String {
 
 /// Android's own counters -> JSON. Lines: /proc/stat's first, MemTotal, MemAvailable, the time used by the encoder of
 /// the portal's own screen stream (taken off `busy`: a phone on a desk does not film itself; it was 3 of 6 cores),
-/// then the app's statm and stat if it runs.
+/// then the app's statm and stat if it runs. (Time the speed limit takes stays in `busy`: it is taken in proportion
+/// to what the phone's programs use, so with it `busy` is their share of the slower phone.)
 fn parse_stats(text: &str) -> Option<String> {
     let mut lines = text.lines();
     let cpu: Vec<u64> = lines.next()?.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
@@ -718,21 +737,27 @@ impl Portal {
         let avds: Vec<String> = running
             .iter()
             .map(|r| {
-                let ready = self.adb_run(r.port, &["shell", "getprop", "sys.boot_completed"]).is_ok_and(|v| v == "1");
-                if let Some(quota) = ready.then(|| self.quotas.lock().unwrap().remove(&r.avd)).flatten() {
-                    if let Err(e) = limit_cores(r.pid, quota) {
-                        eprintln!("Could not limit {}'s speed: {e}", r.avd);
+                let props = self.adb_run(r.port, &["shell", "getprop sys.boot_completed; getprop debug.simulacrum.quota"]).unwrap_or_default();
+                let ready = props.lines().next() == Some("1");
+                // A limit set inside Android is remembered there, as it outlives this program.
+                let mut quota = if self.inside { props.lines().nth(1).and_then(|q| q.parse().ok()).unwrap_or(0) } else { cpu_quota(r.pid) };
+                if let Some(wanted) = ready.then(|| self.quotas.lock().unwrap().remove(&r.avd)).flatten() {
+                    let done = if self.inside { self.slow(r.port, wanted) } else { limit_cores(r.pid, wanted).map_err(|e| e.to_string()) };
+                    match done {
+                        Ok(()) if self.inside => quota = u64::from(wanted),
+                        Ok(()) => quota = cpu_quota(r.pid),
+                        Err(e) => eprintln!("Could not limit {}'s speed: {e}", r.avd),
                     }
                 }
                 let status = if ready { "ready" } else { "booting" };
                 format!(
-                    "{{\"name\":{},\"status\":\"{status}\",\"ram\":{},\"cores\":{},\"quota\":{}}}",
-                    json(&r.avd), r.ram, r.cores, cpu_quota(r.pid)
+                    "{{\"name\":{},\"status\":\"{status}\",\"ram\":{},\"cores\":{},\"quota\":{quota}}}",
+                    json(&r.avd), r.ram, r.cores
                 )
             })
             .collect();
         let host = format!(
-            "{{\"ram\":{},\"usable\":{},\"limits\":{LIMITS},\"threads\":{},\"cores\":{},\"single\":{},\"multi\":{}}}",
+            "{{\"ram\":{},\"usable\":{},\"threads\":{},\"cores\":{},\"single\":{},\"multi\":{}}}",
             host::memory().0, self.usable(&running), self.threads, self.cores, self.score.0, self.score.1
         );
         // Empty anywhere but a Mac with Xcode.
@@ -757,10 +782,10 @@ impl Portal {
         }
         let (ram, cores) = (within(q, "ram", 1024, 65536)?, within(q, "cores", 1, 64)?.min(self.cores));
         let quota = match within(q, "quota", 0, 100)? {
-            _ if !LIMITS => 0,
             0 => 0,
             percent => percent.max(5), // the kernel's smallest slice of the 20 ms period used
         };
+        let scoped = quota > 0 && !self.inside;
         let (need, usable) = (i64::from(ram) + OVERHEAD_MB, self.usable(&running));
         if need > usable {
             let gb = |mb: i64| format!("{:.1} GB", mb.max(0) as f64 / 1024.0);
@@ -777,8 +802,8 @@ impl Portal {
             .ok_or("16 emulators are already running")?;
         let emulator = self.sdk.join("emulator/emulator");
         // Its own control group, handed to us by systemd, so its cores can be limited once Android has booted.
-        let mut command = if quota > 0 { Command::new("systemd-run") } else { Command::new(&emulator) };
-        if quota > 0 {
+        let mut command = if scoped { Command::new("systemd-run") } else { Command::new(&emulator) };
+        if scoped {
             command.args(["--user", "--scope", "--collect", "--quiet", "-p", "Delegate=yes", &format!("--unit=simulacrum-{avd}"), "--"]).arg(&emulator);
         }
         let mut child = command
@@ -794,7 +819,8 @@ impl Portal {
         for _ in 0..100 {
             if self.running().iter().any(|r| r.avd == avd) {
                 let mut quotas = self.quotas.lock().unwrap();
-                if quota > 0 { quotas.insert(avd.into(), quota) } else { quotas.remove(avd) };
+                // Inside Android even "no limit" is set once booted: a phone that was shut down slowed wakes up slowed.
+                if quota > 0 || self.inside { quotas.insert(avd.into(), quota) } else { quotas.remove(avd) };
                 return Ok(());
             }
             thread::sleep(Duration::from_millis(100));
@@ -826,6 +852,18 @@ impl Portal {
         self.adb_run(port, &["shell", "wm", "size", &size]).map(drop)
     }
 
+    /// Sets or lifts (0) a phone's speed limit from inside Android.
+    fn slow(&self, port: u16, percent: u32) -> Res<()> {
+        // Through the shell's input, so the script needs no quoting.
+        let mut child = self.adb(port).arg("shell").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("adb: {e}"))?;
+        let sent = child.stdin.take().ok_or("adb has no stdin")?.write_all(speed_commands(percent).as_bytes());
+        let out = child.wait_with_output().map_err(|e| format!("adb: {e}"))?;
+        if sent.is_ok() && (percent == 0 || String::from_utf8_lossy(&out.stdout).contains("slowed")) {
+            return Ok(());
+        }
+        Err("Android would not start the speed limit. It needs root inside the emulator, which google_apis images give and Play Store images do not.".into())
+    }
+
     fn stats(&self, avd: &str) -> Res<String> {
         let read = format!(
             "head -1 /proc/stat; grep -E '^Mem(Total|Available)' /proc/meminfo; c=$(pidof media.swcodec); echo codec $([ -n \"$c\" ] && cut -d' ' -f14,15 /proc/$c/stat); p=$(pidof {EXPO_GO} | cut -d' ' -f1); [ -n \"$p\" ] && cat /proc/$p/statm /proc/$p/stat"
@@ -852,7 +890,11 @@ impl Portal {
     fn stop_emulator(&self, avd: &str) -> Res<()> {
         self.shells.lock().unwrap().remove(avd);
         self.consoles.lock().unwrap().remove(avd);
-        self.adb_run(self.port(avd)?, &["emu", "kill"]).map(drop)
+        let port = self.port(avd)?;
+        if self.inside {
+            let _ = self.slow(port, 0); // or the phone's saved state would hold the limit
+        }
+        self.adb_run(port, &["emu", "kill"]).map(drop)
     }
 
     /// A screenshot as a PNG, in the screen's own pixels.
@@ -1085,6 +1127,14 @@ mod tests {
         let text = "cpu  100 0 50 800 50 0 0 0 0 0\nMemTotal: 8000 kB\nMemAvailable: 3000 kB\ncodec 20 10\n9 2500 3\n77 (app) S 1 2 3 4 5 6 7 8 9 10 30 12 0";
         assert_eq!(parse_stats(text).unwrap(), r#"{"busy":120,"total":1000,"mem":8000,"free":3000,"app":10000,"appBusy":42}"#);
         assert!(parse_stats("cpu  1 2 3 4 5\nMemTotal: 8 kB\nMemAvailable: 3 kB\ncodec\n").unwrap().ends_with(r#""app":0,"appBusy":0}"#));
+    }
+
+    #[test]
+    fn speed_limit_is_set_inside_android() {
+        assert!(speed_commands(0).contains("pkill") && !speed_commands(0).contains("chrt"));
+        let c = speed_commands(40); // 60% of each 12.5 ms is 7.5 ms
+        assert!(c.contains("sh $f.sh $c 7500 ") && c.contains("quota 40 && echo slowed"));
+        assert!(SPEED.ends_with('\n') && !SPEED.lines().any(|l| l == "END")); // it is sent as a here-document
     }
 
     #[test]

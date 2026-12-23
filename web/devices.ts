@@ -341,13 +341,12 @@ export function measure(img: HTMLImageElement, startY = 0.5): Hole | null {
 export const SLOWEST = 20;
 const EMULATOR = .38;
 /** What to boot this phone with: its real memory, cores and speed, or a light 2 GB phone when `real` is off. */
-export function bootArgs(name: string, host: { cores: number; single: number; limits?: boolean }, real = true) {
+export function bootArgs(name: string, host: { cores: number; single: number }, real = true) {
   const dev = DEVICES[name]!, chip = real ? CHIPS[dev.chip] : undefined;
   const cores = Math.min(chip ? chip[0] : 4, host.cores); // the emulator gives no more cores than the PC really has
   // An emulator with no limit is already slower than this PC: scrolling a real app on an S24 Ultra measured 25 ms a
   // frame (44 ms held to 53%), where the real phone takes 8. So it counts as a chip scoring EMULATOR of the PC's score,
-  // and only slower chips are held back, each core to the chip's share of that. Only Linux can hold cores back
-  // (`limits`); elsewhere every phone runs at the emulator's full speed.
+  // and only slower chips are held back, each core to the chip's share of that.
   const share = chip ? chip[1] / (host.single * EMULATOR) : 1;
-  return { avd: slug(name, '_'), ...pixels(dev), ram: chip ? Math.max(2048, dev.ram * 1024) : 2048, cores, quota: host.limits === false || share >= .95 ? 0 : Math.max(SLOWEST, Math.round(share * 100)) };
+  return { avd: slug(name, '_'), ...pixels(dev), ram: chip ? Math.max(2048, dev.ram * 1024) : 2048, cores, quota: share >= .95 ? 0 : Math.max(SLOWEST, Math.round(share * 100)) };
 }
