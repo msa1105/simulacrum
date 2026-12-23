@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Simulacrum</title>
+<style>
+  /* A test bench: devices stand lit in the middle, the library on the left, bench controls and readings on the right. */
+  :root {
+    color-scheme: light dark; font: 13px/1.45 "Ubuntu Sans", Ubuntu, system-ui, sans-serif; font-variant-numeric: tabular-nums;
+    --bench: light-dark(#dfe2e7, #17191d); --lit: light-dark(#f3f4f6, #2a2e36); --panel: light-dark(#f8f9fb, #1f2228);
+    --field: light-dark(#ffffff, #2a2e37); --ink: light-dark(#17202b, #eceef2); --dim: light-dark(#566170, #a3aab7);
+    --line: light-dark(#ccd1d9, #363b46); --accent: light-dark(#1d4ed8, #8fb2ff); --on-accent: light-dark(#ffffff, #0e1a3a);
+    --real: light-dark(#17703f, #7ee2a0); --approx: light-dark(#8a5700, #ffd27a); --bad: light-dark(#b3261e, #ffb4a8);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 272px 1fr 304px; background: var(--panel); color: var(--ink); }
+  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 17px; font-weight: 700; letter-spacing: -.01em; margin: 0 14px 0 0; }
+  h2 { font-size: 13px; font-weight: 700; margin: 0; }
+  label { display: flex; gap: 8px; align-items: center; color: var(--dim); }
+  button, select, input[type=text], input[type=search] { font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; }
+  button { cursor: pointer; }
+  button:hover:enabled, select:hover { border-color: var(--dim); }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  /* On/off settings are switches, so their state shows without reading a colour. */
+  button[aria-pressed] { display: inline-flex; align-items: center; gap: 8px; }
+  button[aria-pressed]::before { content: ""; width: 26px; height: 14px; border-radius: 7px; background: radial-gradient(circle at 7px 50%, var(--field) 4.5px, transparent 5px) var(--dim); }
+  button[aria-pressed=true]::before { background: radial-gradient(circle at 19px 50%, var(--on-accent) 4.5px, transparent 5px) var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type=range] { width: 120px; accent-color: var(--accent); }
+  #route { width: 160px; }
+  #message { color: var(--bad); flex-basis: 100%; }
+  #message:empty { display: none; }
+  .gap { flex: 1; }
+  aside, .inspector { overflow-y: auto; padding: 14px; }
+  aside { border-right: 1px solid var(--line); }
+  aside input[type=search], #preset { width: 100%; margin-bottom: 8px; }
+  details { border-top: 1px solid var(--line); padding: 4px 0; }
+  summary { cursor: pointer; font-weight: 600; padding: 5px 0; }
+  .pick { display: flex; gap: 8px; align-items: center; padding: 3px 4px; border-radius: 5px; color: var(--ink); }
+  .pick:hover { background: var(--lit); }
+  .pick span { white-space: nowrap; }
+  .pick span:last-child { margin-left: auto; color: var(--dim); font-size: 12px; white-space: nowrap; }
+  .pick input { accent-color: var(--accent); }
+  aside small { display: block; margin-top: 12px; color: var(--dim); font-size: 12px; }
+  main { overflow: auto; display: flex; flex-wrap: wrap; gap: 44px 48px; padding: 32px; align-content: flex-start; align-items: flex-start; justify-content: safe center;
+    background: radial-gradient(120% 90% at 50% 0, var(--lit), var(--bench) 70%); }
+  .empty { color: var(--dim); margin: auto; text-align: center; font-size: 15px; }
+  .device { max-width: 100%; }
+  .device h2 { font-size: 16px; letter-spacing: -.01em; }
+  .device p { margin: 0 0 6px; color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 0; min-width: 100%; }
+  .device .hw { white-space: normal; display: flex; flex-wrap: wrap; gap: 1px 10px; align-items: center; }
+  .badge { white-space: nowrap; cursor: help; }
+  .real { color: var(--real); } .approx { color: var(--approx); } .warn { color: var(--bad); font-weight: 600; }
+  .inspector { border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+  .conditions { display: grid; gap: 8px; }
+  .conditions label { display: grid; grid-template-columns: 76px 1fr; }
+  .conditions button { justify-content: space-between; flex-direction: row-reverse; text-align: left; }
+  #pc { color: var(--dim); font-size: 12px; }
+  #monitor { justify-content: space-between; flex-direction: row-reverse; margin-top: 10px; font-weight: 700; }
+  body:not(.monitoring) #perf { display: none; }
+  #perf > p { margin: 0 0 4px; color: var(--dim); font-size: 12px; }
+  .monitor { padding: 10px 0 4px; border-top: 1px solid var(--line); cursor: pointer; color: var(--dim); font-size: 12px; }
+  .monitor h3 { font-size: 13px; margin: 0 0 2px; color: var(--ink); }
+  .monitor p { margin: 6px 0 3px; font-weight: 600; }
+  .monitor svg { display: block; width: 100%; height: 40px; margin-bottom: 3px; background: var(--field); border: 1px solid var(--line); border-radius: 5px; }
+  polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .bar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; min-height: 26px; }
+  .bar button, .bar select { padding: 2px 8px; font-size: 12px; background: transparent; }
+  .bar button:hover:enabled, .bar select:hover { background: var(--field); }
+  .bar .bad { border-color: var(--bad); color: var(--bad); }
+  .problems { max-width: 420px; max-height: 160px; overflow: auto; margin: 0 0 10px; padding: 8px 8px 8px 26px; background: light-dark(#fbe9e7, #2a1d1d); border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; }
+  .focused > .device:not(.focus) { display: none; }
+  @media (max-width: 1000px) { body { grid-template: auto auto 1fr auto / 1fr; height: auto; } aside { max-height: 40vh; border-right: 0; } .inspector { border-left: 0; } }
+  .scaled { position: relative; filter: drop-shadow(0 14px 18px rgb(0 0 0 / .28)); } /* the device stands on the bench */
+  .phone { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .phone > * { position: absolute; }
+  .art { pointer-events: none; user-select: none; max-width: none; }
+  .screen { overflow: hidden; background: #000; }
+  .plain { background: #050506; box-shadow: inset 0 0 0 2px #5b606c; }
+  .overlay { position: absolute; pointer-events: none; mix-blend-mode: difference; color: #fff; z-index: 2; }
+  .time { left: 0; width: 34%; text-align: center; font-weight: 600; font-size: 16px; }
+  .homebar { left: 50%; bottom: 8px; width: 136px; height: 5px; border-radius: 3px; background: #fff; transform: translateX(-50%); }
+  .notch { position: absolute; z-index: 2; top: 0; left: 50%; width: 54%; height: 30px; transform: translateX(-50%); border-radius: 0 0 20px 20px; background: #050506; pointer-events: none; }
+  iframe { display: block; border: 0; background: #fff; width: 100%; height: 100%; }
+  .cover { border-radius: 14px 14px 46px 46px; background: linear-gradient(100deg, #cfc8bb, #efe9dd 40%, #d8d1c4); box-shadow: inset 0 0 0 3px #a9a294; padding: 10px; }
+  .panel { height: 46%; border-radius: 8px; background: #0b0b0d; display: grid; grid-template: 1fr 1fr / 70px 1fr; place-items: center; }
+  .panel i { width: 44px; height: 44px; border-radius: 50%; background: radial-gradient(#2b3a55 20%, #08090c 45%, #1d1f25 75%); grid-column: 1; }
+  .clock { grid-area: 1 / 2 / 3 / 3; font: 600 54px system-ui, sans-serif; color: #fff; }
+  .asleep { background: #050506; } /* a screen half while it turns: off, as on the phone */
+  canvas { display: block; touch-action: none; width: 100%; height: 100%; cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23808080' fill-opacity='.35' stroke='white' stroke-opacity='.8' stroke-width='2'/%3E%3C/svg%3E") 16 16, pointer; }
+  .wait { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: #a3aab7; background: #000; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Simulacrum</h1>
+  <label title="Every dev server running on this PC is listed, named after its folder and port">Dev server <select id="app"></select></label>
+  <form id="go"><label>Screen <input id="route" type="text" placeholder="/store/1" spellcheck="false"></label></form>
+  <button id="goto" form="go" title="Open this screen on every device">Go on all</button>
+  <button id="reload">Reload</button>
+  <button id="sync" title="Taps, typing and scrolling on one web preview repeat on the others">Sync touches</button>
+  <span class="gap"></span>
+  <label>Size <input id="scale" type="range" min="0.25" max="1" step="0.05"></label>
+  <span id="message" role="status"></span>
+</header>
+<aside>
+  <input id="search" type="search" placeholder="Find a device" aria-label="Find a device">
+  <select id="preset" aria-label="Show a ready-made set of devices"><option value="">Show a set…</option></select>
+  <div id="library"></div>
+  <button id="clear">Remove all</button>
+  <small><span class="badge real">✓ real</span> &nbsp; <span class="badge approx">≈ approximate</span> &nbsp; <span class="badge">✕ not simulated</span><br><br>Android phones are real emulators running Android 16, not the version or the maker's skin each phone shipped with. Everything else is a web preview of your app at that device's size: it is not iOS.</small>
+</aside>
+<main id="stage"><p class="empty">Pick a device on the left.</p></main>
+<section class="inspector" aria-label="Test conditions and performance">
+  <h2>Test conditions</h2>
+  <div class="conditions">
+    <label title="Emulators: busy loops on the phone's cores and filled memory, inside Android. Web previews: the app's thread is slowed further; their memory cannot be filled.">Load
+      <select id="load"><option value="off">Off</option><option value="medium">Medium</option><option value="heavy">Heavy</option></select></label>
+    <label title="Emulators only: the phone's mobile data is slowed and delayed. Web previews stay on this PC's connection.">Network
+      <select id="net"><option value="full">Full speed</option><option value="lte">4G</option><option value="umts">3G</option><option value="edge">2G</option></select></label>
+    <label title="Emulators only: Android's font size setting. Web previews have no such setting.">Text
+      <select id="font"><option value="85">Small</option><option value="100">Normal</option><option value="115">Large</option><option value="130">Largest</option></select></label>
+    <label title="Where every device says it is. Emulators get a GPS fix; web previews answer location requests with it and reload.">Location
+      <select id="place"><option value="">Not set</option></select></label>
+    <button id="dark" title="Dark mode on every device: Android's own setting on emulators, the browser's on web previews">Dark mode</button>
+    <button id="real" title="Emulators boot with the phone's real memory and core count, held to about its speed. Web previews are slowed to about the phone's speed. Off: emulators get 2 GB and full PC speed.">Real RAM and CPU</button>
+    <span id="pc"></span>
+  </div>
+  <button id="monitor" title="Processor and memory use of every device">Performance</button>
+  <div id="perf"><p>The last minute on each device. Emulators are measured inside Android. Previews show the app's thread and its JavaScript memory, which a browser cannot cap.</p></div>
+</section>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
