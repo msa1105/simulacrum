@@ -31,6 +31,32 @@
     schemes.push(() => list.dispatchEvent(Object.assign(new Event('change'), { matches: on(), media: query })));
     return list;
   };
+  // Style sheets ask the browser, not matchMedia, so their dark and light rules are rewritten to follow the switch:
+  // the question becomes one that is always true, or never.
+  const asked = new WeakMap<CSSMediaRule, string>();
+  const paint = (rules: CSSRuleList) => {
+    for (const rule of rules) {
+      if (rule instanceof CSSMediaRule) {
+        const was = asked.get(rule) ?? rule.conditionText;
+        if (/prefers-color-scheme/.test(was)) {
+          asked.set(rule, was);
+          rule.media.mediaText = was.replace(/\(\s*prefers-color-scheme:\s*(dark|light)\s*\)/g, (_, wants) => (wants === 'dark') === dark ? '(min-width: 0px)' : '(max-width: 0px)');
+        }
+      }
+      if ('cssRules' in rule) paint(rule.cssRules as CSSRuleList);
+    }
+  };
+  const repaint = () => {
+    // A page that says it supports both gets the browser's own colours (page background, form controls) to match.
+    if (document.querySelector('meta[name="color-scheme"]')) document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    for (const sheet of document.styleSheets) try { paint(sheet.cssRules); } catch { /* another site's sheet cannot be read */ }
+  };
+  // Again whenever a style sheet arrives, which is how frameworks add theirs.
+  new MutationObserver((changes) => {
+    if (changes.some((c) => [...c.addedNodes].some((n) => n.nodeName === 'STYLE' || n.nodeName === 'LINK'))) repaint();
+  }).observe(document, { childList: true, subtree: true });
+  addEventListener('DOMContentLoaded', repaint);
+  addEventListener('load', repaint);
 
   // ---- Safe areas ----
   // Expo Router hard-codes zero safe areas on web (its frozen ZERO_INSETS), so fill in the phone's values as it is created.
@@ -198,7 +224,7 @@
   addEventListener('message', ({ origin, data }) => {
     if (origin !== PORTAL) return;
     if (data?.type === 'perf') {
-      if (dark !== !!data.dark) { dark = !!data.dark; schemes.forEach((tell) => tell()); }
+      if (dark !== !!data.dark) { dark = !!data.dark; schemes.forEach((tell) => tell()); repaint(); }
       slow = Math.min(8, Math.max(1, +data.slow || 1));
       if (!monitor && data.monitor) requestAnimationFrame(frame);
       monitor = !!data.monitor;
