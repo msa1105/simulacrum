@@ -9,11 +9,12 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Rust-no%20crates-b7410e?style=flat&logo=rust&logoColor=white" alt="Rust, no crates">
+  <img src="https://img.shields.io/badge/Server-Rust-b7410e?style=flat&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/Page-TypeScript-3178c6?style=flat&logo=typescript&logoColor=white" alt="TypeScript">
   <img src="https://img.shields.io/badge/Android-real%20emulators-3ddc84?style=flat&logo=android&logoColor=white" alt="Real Android emulators">
   <img src="https://img.shields.io/badge/MCP-12%20tools-6b4fbb?style=flat" alt="MCP, 12 tools">
-  <img src="https://img.shields.io/badge/Platform-Linux-333?style=flat&logo=linux&logoColor=white" alt="Linux">
+  <img src="https://img.shields.io/badge/iOS-real%20simulators%20on%20macOS-000?style=flat&logo=apple&logoColor=white" alt="Real iOS simulators on macOS">
+  <img src="https://img.shields.io/badge/Runs%20on-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-333?style=flat" alt="Linux, macOS and Windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow?style=flat" alt="MIT licence"></a>
 </p>
 
@@ -21,6 +22,7 @@
   <a href="#-key-features">Features</a> &nbsp;&middot;&nbsp;
   <a href="#-demo">Demo</a> &nbsp;&middot;&nbsp;
   <a href="#-quick-start">Quick Start</a> &nbsp;&middot;&nbsp;
+  <a href="#-linux-macos-and-windows">Platforms</a> &nbsp;&middot;&nbsp;
   <a href="#-mcp-for-agents">MCP</a> &nbsp;&middot;&nbsp;
   <a href="#-what-is-real-and-what-is-not">Honesty</a> &nbsp;&middot;&nbsp;
   <a href="#-adding-a-phone">Add a phone</a> &nbsp;&middot;&nbsp;
@@ -35,7 +37,10 @@
 
 Testing a mobile app on one phone tells you about one phone. Simulacrum is a local page that puts the same screen
 of your app on as many devices as your PC can hold, side by side. Android devices are **real emulators** with each
-phone's screen, memory and core count. Everything else is a framed web preview. It tells you which is which.
+phone's screen, memory and core count. On a Mac, iPhones and iPads are **Apple's own iOS simulators**. Everything
+else is a framed web preview. It tells you which is which.
+
+It runs on Linux, macOS and Windows.
 
 Nothing is configured per project. Start your dev server as usual and Simulacrum finds it.
 
@@ -98,8 +103,8 @@ The last minute of processor and memory use per device, measured inside Android.
 </td>
 <td valign="top">
 
-### 🪶 Small
-One Rust file with no crates and a TypeScript page with no framework.
+### 🍎 Real iOS on a Mac
+With Xcode installed, iPhones and iPads boot as Apple's own simulators, framed next to the Android phones.
 
 </td>
 </tr>
@@ -120,8 +125,10 @@ coffee shop page. The Galaxy Z Fold7 is a real emulator; the iPhones are web pre
 
 ## 🚀 Quick Start
 
-You need Linux, [Rust](https://rustup.rs), Node 24 or newer, and the Android SDK (emulator, platform-tools and the
-Android 36 `google_apis` x86_64 system image) with hardware virtualisation (KVM) on.
+You need [Rust](https://rustup.rs), Node 24 or newer, and [Android Studio](https://developer.android.com/studio)
+(for the Android SDK and emulator). Then:
+
+**Linux and macOS**
 
 ```sh
 git clone https://github.com/msa1105/simulacrum && cd simulacrum
@@ -129,6 +136,17 @@ npm install            # once: the TypeScript compiler
 ./setup-android.sh     # once: one template emulator, and Expo Go
 cargo run --release    # then open http://localhost:4000
 ```
+
+**Windows** (PowerShell, no WSL needed)
+
+```powershell
+git clone https://github.com/msa1105/simulacrum; cd simulacrum
+npm install            # once: the TypeScript compiler
+.\setup-android.ps1    # once: one template emulator, and Expo Go
+cargo run --release    # then open http://localhost:4000
+```
+
+Open the page in Chrome, Edge, Brave or Firefox. Safari may not load the web previews.
 
 Now start your app's dev server the way you always do (`npx expo start`, `npm run dev`, ...). It appears under
 **Dev server**, named after its folder and port. Tick devices on the left and they load your app.
@@ -141,7 +159,59 @@ Now start your app's dev server the way you always do (`npx expo start`, `npm ru
 - **Expo** servers open in Expo Go on the Android phones; any other server opens in the phone's browser.
 - Emulators keep running when Simulacrum stops; shut them down from their cards.
 - `SIMULACRUM_PC_SCORE=single,multi` sets this PC's Geekbench 6 score, which phone speeds are scaled against.
+- `ANDROID_HOME` points at the Android SDK if it is not where Android Studio puts it.
 - Checks: `cargo test`, `npm test`, `npm run check`.
+
+</details>
+
+## 🖥 Linux, macOS and Windows
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Web previews of every device | ✓ | ✓ | ✓ |
+| Android emulators with each phone's memory and cores | ✓ | ✓ | ✓ |
+| Android emulators held to each phone's **speed** | ✓ | ✕ | ✕ |
+| Real iOS simulators (iPhone, iPad) | ✕ | ✓ with Xcode | ✕ |
+| Finds your dev servers by itself | ✓ | ✓ | ✓ |
+| MCP server for agents | ✓ | ✓ | ✓ |
+| Setup script | `setup-android.sh` | `setup-android.sh` | `setup-android.ps1` |
+| Tested by the author | ✓ | not yet | not yet |
+
+<details>
+<summary><b>Linux</b></summary>
+
+- Turn on hardware virtualisation (KVM); the Android emulator needs it.
+- Holding a phone to its chip's speed uses control groups through `systemd-run`, so it needs systemd.
+
+</details>
+
+<details>
+<summary><b>macOS, and real iOS simulators</b></summary>
+
+- Apple Silicon Macs run the arm64 Android image and Intel Macs the x86_64 one; the setup script picks.
+- **Real iOS:** install [Xcode](https://developer.apple.com/xcode/) with an iOS simulator runtime. Every iPhone and
+  iPad in the device list whose name matches one of your simulators (`xcrun simctl list devices available`) then
+  boots as that simulator, not as a web preview. Devices Xcode does not have stay web previews.
+- **Expo apps** open in Expo Go inside the simulator. Run `npx expo start --ios` once to install it there. Any
+  other dev server opens in the simulator's Safari.
+- **Touch:** Apple's tools can show a simulator's screen but cannot touch it. Clicks and drags in the page are
+  sent through [idb](https://fbidb.io): `brew install facebook/fb/idb-companion`, then `pipx install fb-idb`.
+  Without idb the page shows the screen and you use the Simulator app's own window to touch it.
+- **Not simulated:** a simulator runs at the Mac's speed with the Mac's memory, on every tool, Xcode included. Dark
+  mode and location work; network speed, text size and load do not.
+- Android phones run at the emulator's full speed on a Mac: macOS has no way to hold an emulator's cores back.
+
+</details>
+
+<details>
+<summary><b>Windows</b></summary>
+
+- Runs natively; WSL is not needed. Turn on the Windows Hypervisor Platform (or install the Android Emulator
+  hypervisor driver) so emulators are fast; Android Studio offers this during setup.
+- If PowerShell refuses to run the setup script, allow it for this window first:
+  `Set-ExecutionPolicy -Scope Process RemoteSigned`.
+- Android phones run at the emulator's full speed: Windows cannot hold each of an emulator's cores back.
+- There is no iOS simulator for Windows. iPhones and iPads are web previews.
 
 </details>
 
@@ -166,7 +236,7 @@ Claude Code started inside this folder finds it by itself, through `.mcp.json`.
 | `app_errors` | The JavaScript errors the app logged |
 | `set_conditions` | Dark mode, text size, network speed and location |
 
-Agents reach the Android emulators only. Web previews (iPhone, iPad) live in the browser page.
+Agents reach the Android emulators only. Web previews and iOS simulators live in the browser page.
 `SIMULACRUM_URL` points the MCP server at a Simulacrum on another port.
 
 ## 🧪 What Is Real and What Is Not
@@ -174,16 +244,18 @@ Agents reach the Android emulators only. Web previews (iPhone, iPad) live in the
 Each device says this about itself: ✓ real, ≈ approximate, ✕ not simulated. Hover a mark for the reason.
 
 - **Android phones are real emulators** running your app in Expo Go. Each is created the first time you boot it
-  (about 5 GB of disk each) with the phone's screen size, memory and core count, at most this PC's 6 cores.
+  (about 5 GB of disk each) with the phone's screen size, memory and core count, at most this PC's physical cores.
   All of them run standard Android 16, not the version or maker's skin the phone shipped with.
-- **Speed is approximate.** Each of the phone's cores is held to a share of a PC core, from the ratio of rough
+- **Speed is approximate, and Linux only.** Each of the phone's cores is held to a share of a PC core, from the ratio of rough
   Geekbench 6 scores in `web/devices.ts`. An emulator with no limit already runs like a mid-range phone (about 40
   frames a second scrolling a real app, measured on an S24 Ultra), so only chips slower than that are held back, and
   faster phones are badged "slower than the real phone". Nothing is held below 20%: under that Android itself stops
   responding, so the slowest phones (Galaxy A12) run faster here than in the hand.
-  `SIMULACRUM_PC_SCORE=single,multi` sets this PC's score (default 2650,10000).
+  `SIMULACRUM_PC_SCORE=single,multi` sets this PC's score (default 2650,10000). On macOS and Windows nothing is held
+  back and phones are badged "speed not simulated".
 - **A phone that does not fit in memory is not booted.** It needs its memory plus 1 GB, and 2 GB stays free for the PC.
   With real specs only one or two flagships fit at once; turn **Real RAM and CPU** off for 2 GB phones.
+- **On a Mac with Xcode, iPhones and iPads are Apple's iOS simulators**: real iOS, at the Mac's speed and memory.
 - **Everything else is a web preview**: the web version of your app at that device's size and safe areas. It is not
   iOS. The app's thread is slowed to about the chip's speed; a browser cannot limit a page's memory. Each preview has
   its own storage, so you sign in on each.
@@ -194,7 +266,7 @@ Each device says this about itself: ✓ real, ≈ approximate, ✕ not simulated
 
 - **Load**: busy loops on the phone's cores and a share of its free memory filled, inside Android. Previews are
   slowed further.
-- **Network** and **Text size** apply to emulators only. **Location** and **Dark mode** apply to everything.
+- **Network** and **Text size** apply to Android emulators only. **Location** and **Dark mode** apply to everything.
 - **Performance** shows the last minute of processor and memory use per device. Emulator figures come from inside
   Android and leave out the encoder of Simulacrum's own screen stream.
 
