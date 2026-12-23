@@ -4,7 +4,9 @@ import { ANDROID, CHIPS, DEVICES, PLACES, PRESETS, SLOWEST, bootArgs as boot, me
 interface Server { name: string; port: number; expo: boolean }
 /** A running emulator: what it really has. `quota` is the share of a PC core each of its cores may use, in percent; 0 is no limit. */
 interface Avd { name: string; status: 'booting' | 'ready'; ram: number; cores: number; quota: number }
-interface State { servers: Server[]; avds: Avd[]; host: { ram: number; usable: number; threads: number; cores: number; single: number; multi: number } }
+/** One of Apple's iOS simulators, which only a Mac with Xcode has. */
+interface Sim { name: string; udid: string; booted: boolean }
+interface State { ios: Sim[]; servers: Server[]; avds: Avd[]; host: { ram: number; usable: number; limits: boolean; threads: number; cores: number; single: number; multi: number } }
 type Level = 'off' | 'medium' | 'heavy';
 interface Box extends HTMLDivElement { size: [number, number]; fit(): void; fold?(open: boolean): void }
 interface Card {
@@ -35,7 +37,7 @@ const defaults = { app: '', scale: 0.6, sync: false, route: '', load: 'off' as L
   shown: ['iPhone 18 Pro', 'iPhone SE (2020, 2022)', 'Galaxy S26 Ultra'] };
 const prefs: typeof defaults = { ...defaults, ...JSON.parse(localStorage.portal2 || '{}') };
 const save = () => { localStorage.portal2 = JSON.stringify(prefs); };
-let state: State = { servers: [], avds: [], host: { ram: 0, usable: 0, threads: 4, cores: 4, single: 1, multi: 1 } }, pictures: string[] = [];
+let state: State = { ios: [], servers: [], avds: [], host: { ram: 0, usable: 0, limits: true, threads: 4, cores: 4, single: 1, multi: 1 } }, pictures: string[] = [];
 const cards = new Map<string, Card>(), building = new Set<string>();
 const app = () => state.servers.find((a) => a.name === prefs.app);
 const gb = (mb: number) => (mb / 1024).toFixed(1).replace('.0', '');
@@ -353,6 +355,65 @@ async function webCard(name: string): Promise<Card> {
   return card;
 }
 
+// ---- iPhones and iPads on a Mac: Apple's own iOS simulators ----
+const sim = (name: string) => state.ios.find((s) => s.name === name);
+async function iosCard(name: string): Promise<Card> {
+  const dev = DEVICES[name]!, ui = frame(name), file = pictureFor(name), udid = sim(name)!.udid;
+  const view = make('img', { alt: `${name} screen`, draggable: false });
+  css(view, { width: '100%', height: '100%', touchAction: 'none' });
+  const wait = make('div', { className: 'wait' });
+  const screen = make('div', { className: 'screen' }, view, wait);
+  const send = (args: Record<string, string | number>) => post('ios/input', { udid, ...args });
+  let booted: boolean | null = null, applied = '', from: [number, number] | null = null;
+  // The simulator takes touches in points, as the device list gives its size.
+  const point = (e: PointerEvent): [number, number] => {
+    const r = view.getBoundingClientRect();
+    return [Math.round((e.clientX - r.x) / r.width * dev.w), Math.round((e.clientY - r.y) / r.height * dev.h)];
+  };
+  view.onpointerdown = (e) => { from = point(e); view.setPointerCapture(e.pointerId); };
+  view.onpointerup = (e) => {
+    if (!from) return;
+    const [x, y] = from, [x2, y2] = point(e);
+    from = null;
+    send(Math.hypot(x2 - x, y2 - y) > 8 ? { kind: 'swipe', x, y, x2, y2 } : { kind: 'tap', x: x2, y: y2 });
+  };
+  const power = make('button', { onclick: async () => {
+    power.disabled = true;
+    wait.hidden = false; wait.textContent = booted ? 'Shutting down…' : 'Booting iOS…';
+    await post(booted ? 'ios/stop' : 'ios/start', { udid });
+    refresh();
+  } });
+  const open = make('button', { textContent: 'Open app', onclick: () => card.open!() });
+  const home = make('button', { textContent: 'Home', onclick: () => send({ kind: 'home' }) });
+  const box = shell(screen, dev.w, dev.h, file, file ? await picture(file) : null, false);
+  ui.bar.append(power, open, home, removeButton(name), ui.alert);
+  ui.root.append(box);
+  const card: Card = { name, root: ui.root, route: '', load: () => {}, gone: () => view.removeAttribute('src'),
+    open: async () => { if (booted && app()) await post('ios/open', { udid, port: app()!.port, route: prefs.route }); },
+    update: () => {
+      const now = !!sim(name)?.booted, was = booted;
+      if (now !== was) {
+        booted = now; applied = '';
+        power.disabled = false; power.textContent = now ? 'Shut down' : 'Boot'; open.disabled = home.disabled = !now;
+        wait.hidden = now; wait.textContent = 'Off. Press Boot to start this simulator.';
+        if (now) view.src = `/api/ios/screen?udid=${udid}`; else view.removeAttribute('src');
+        if (now && was === false) card.open!(); // a simulator that has just booted goes straight to the app
+      }
+      card.settings();
+    },
+    settings: () => {
+      ui.caption.textContent = `${dev.w} × ${dev.h} · ${booted ? 'ready' : 'off'}`;
+      ui.monitor.hidden = true;
+      ui.badges(`${dev.chip} · ${dev.ram} GB`, [
+        ['real', 'iOS simulator', 'Apple\'s own simulator from Xcode, running real iOS on this Mac.'],
+        ['none', 'Mac speed and memory', `Apple's simulator runs at this Mac's speed with this Mac's memory. It does not imitate the ${dev.chip} or its ${dev.ram} GB.`],
+        ['none', 'no network or load setting', 'Network speed, text size and load apply to Android emulators only. Dark mode and location work here.']]);
+      const want = `${+prefs.dark};${prefs.place}`, at = PLACES[prefs.place];
+      if (booted && applied !== want) { applied = want; post('ios/conditions', { udid, dark: +prefs.dark, ...(at ? { lat: at[0], lon: at[1] } : {}) }); }
+    } };
+  return card;
+}
+
 // ---- Android phones: real emulators ----
 const bootArgs = (name: string) => boot(name, state.host, prefs.real);
 async function androidCard(name: string): Promise<Card> {
@@ -467,7 +528,8 @@ async function androidCard(name: string): Promise<Card> {
       const android: ['real', string, string] = ['real', 'Android 16', 'Real Android running in an emulator. Every phone gets standard Android 16, not the version or the maker\'s skin it shipped with.'];
       const cores: ['real', string, string] = ['real', has.cores < real ? `${has.cores} of ${real} cores` : `${has.cores} cores`,
         has.cores < real ? `This PC has ${state.host.cores} processor cores, so the emulator cannot give the phone all ${real}.` : 'The emulator gives Android this many processor cores.'];
-      const unlimited: ['none', string, string] = ['none', chip ? 'slower than the real phone' : 'no speed limit', chip ? `Nothing is held back, and the emulator is still slower than a real ${dev.chip}: it draws the screen through this PC. Expect about 40 frames a second where the phone does 60 to 120, so do not judge this phone's smoothness here.` : 'Runs at this PC\'s full speed.'];
+      const unlimited: ['none', string, string] = chip && !state.host.limits ? ['none', 'speed not simulated', `Only Linux can hold an emulator's cores back to a chip's speed. Here the phone runs at the emulator's full speed, which may be faster or slower than a real ${dev.chip}.`]
+        : ['none', chip ? 'slower than the real phone' : 'no speed limit', chip ? `Nothing is held back, and the emulator is still slower than a real ${dev.chip}: it draws the screen through this PC. Expect about 40 frames a second where the phone does 60 to 120, so do not judge this phone's smoothness here.` : 'Runs at this PC\'s full speed.'];
       const speed = (quota: number, text: string): ['approx', string, string] => ['approx', text,
         `Each of the phone's cores is held to ${quota}% of a PC core, to match the chip's benchmark score against what an emulator manages on this PC with no limit. It is PC cores slowed down, not the chip itself.${quota <= SLOWEST ? ` This is the slowest the emulator stays usable at: the real ${dev.chip} is slower still.` : ''}`];
       if (!info) {
@@ -610,7 +672,7 @@ async function redraw(only?: string) {
   for (const name of want) {
     if (cards.has(name) || building.has(name)) continue;
     building.add(name);
-    const c = await (isAndroid(name) ? androidCard(name) : webCard(name));
+    const c = await (isAndroid(name) ? androidCard(name) : sim(name) ? iosCard(name) : webCard(name));
     building.delete(name);
     if (!wanted().includes(name)) continue;
     cards.set(name, c);

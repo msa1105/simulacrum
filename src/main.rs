@@ -3,11 +3,12 @@ use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::os::unix::fs::MetadataExt;
 use std::process::{self, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
+
+mod host;
 
 const PORT: u16 = 4000;
 /// Previews load through this port, at <device>.<dev server's port>.localhost.
@@ -53,15 +54,20 @@ struct Portal {
 type Res<T> = Result<T, String>;
 
 fn main() -> io::Result<()> {
-    let home = PathBuf::from(env::var("HOME").expect("HOME is not set"));
+    let home = PathBuf::from(env::var("HOME").or_else(|_| env::var("USERPROFILE")).expect("HOME is not set"));
+    // Where Android Studio puts the SDK on each system.
+    let sdk = if cfg!(target_os = "macos") {
+        home.join("Library/Android/sdk")
+    } else if cfg!(windows) {
+        PathBuf::from(env::var("LOCALAPPDATA").unwrap_or_default()).join("Android/Sdk")
+    } else {
+        home.join("Android/Sdk")
+    };
     let portal = Arc::new(Portal {
-        sdk: env::var("ANDROID_HOME").map_or(home.join("Android/Sdk"), PathBuf::from),
+        sdk: env::var("ANDROID_HOME").map_or(sdk, PathBuf::from),
         home,
         threads: thread::available_parallelism().map_or(4, |n| n.get() as u32),
-        cores: fs::read_to_string("/proc/cpuinfo")
-            .ok()
-            .and_then(|c| c.lines().find_map(|l| l.strip_prefix("cpu cores")?.rsplit(' ').next()?.parse().ok()))
-            .unwrap_or(4),
+        cores: host::cores(),
         // Rough Geekbench 6 scores of a 2025 laptop; set SIMULACRUM_PC_SCORE=single,multi to this PC's own.
         score: env::var("SIMULACRUM_PC_SCORE")
             .ok()
@@ -87,18 +93,6 @@ fn serve(listener: TcpListener, f: impl Fn(TcpStream) -> io::Result<()> + Send +
         let f = f.clone();
         thread::spawn(move || f(stream));
     }
-}
-
-/// This user's listening sockets in /proc/net/tcp or tcp6: (port, socket number).
-fn listening(table: &str, uid: u32) -> Vec<(u16, u64)> {
-    let row = |l: &str| {
-        let f: Vec<&str> = l.split_whitespace().collect();
-        if *f.get(3)? != "0A" || f.get(7)?.parse::<u32>().ok()? != uid {
-            return None;
-        }
-        Some((u16::from_str_radix(f[1].rsplit(':').next()?, 16).ok()?, f.get(9)?.parse().ok()?))
-    };
-    table.lines().filter_map(row).collect()
 }
 
 fn speaks_http(port: u16) -> bool {
@@ -251,19 +245,29 @@ fn proxy(p: &Portal, mut client: TcpStream) -> io::Result<()> {
     client.shutdown(Shutdown::Both)
 }
 
-fn meminfo(key: &str) -> i64 {
-    let text = fs::read_to_string("/proc/meminfo").unwrap_or_default();
-    text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(':')?.split_whitespace().next()?.parse::<i64>().ok()).unwrap_or(0) / 1024
-}
+/// Whether an emulator's cores can be held to a phone's speed: only Linux has the control groups for it.
+const LIMITS: bool = cfg!(target_os = "linux");
 
+#[cfg(target_os = "linux")]
 fn cgroup(pid: u32) -> PathBuf {
     let groups = fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap_or_default();
     PathBuf::from(format!("/sys/fs/cgroup{}", groups.lines().find_map(|l| l.strip_prefix("0::")).unwrap_or("")))
 }
 
+#[cfg(not(target_os = "linux"))]
+fn limit_cores(_pid: u32, _percent: u32) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn cpu_quota(_pid: u32) -> u64 {
+    0
+}
+
 /// Holds each of an emulator's virtual cores to `percent` of a PC core. Only those threads are limited: the threads
 /// that draw the screen stay free, as a phone's graphics chip is not its processor. (One limit on the whole emulator
 /// starves the drawing and leaves a single busy app thread at full PC speed.)
+#[cfg(target_os = "linux")]
 fn limit_cores(pid: u32, percent: u32) -> io::Result<()> {
     let group = cgroup(pid);
     let mut cores = Vec::new();
@@ -290,6 +294,7 @@ fn limit_cores(pid: u32, percent: u32) -> io::Result<()> {
 }
 
 /// An emulator's speed limit, in percent of a PC core for each of its cores. 0 means none.
+#[cfg(target_os = "linux")]
 fn cpu_quota(pid: u32) -> u64 {
     let max = fs::read_to_string(cgroup(pid).join("core0/cpu.max")).unwrap_or_default();
     let mut parts = max.split_whitespace().map(|p| p.parse::<u64>().ok());
@@ -313,6 +318,89 @@ fn inject(raw: Vec<u8>) -> Vec<u8> {
     let head: Vec<&str> =
         head.split("\r\n").filter(|l| !l.to_ascii_lowercase().starts_with("content-length:")).collect();
     format!("{}\r\nContent-Length: {}\r\n\r\n{body}", head.join("\r\n"), body.len()).into_bytes()
+}
+
+// ---- iOS simulators: Apple's own, on a Mac with Xcode ----
+
+fn is_udid(s: &str) -> bool {
+    s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
+/// `xcrun simctl list devices available` -> (name, udid, booted), from lines like "iPhone 17 Pro (UDID) (Shutdown)".
+/// A name that exists on several iOS versions keeps the booted one, else the last listed.
+fn parse_simctl(text: &str) -> Vec<(String, String, bool)> {
+    let mut found: Vec<(String, String, bool)> = Vec::new();
+    let last = |l: &str| l.strip_suffix(')').and_then(|l| l.rsplit_once(" (")).map(|(a, b)| (a.to_owned(), b.to_owned()));
+    for line in text.lines() {
+        let Some((rest, state)) = last(line.trim()) else { continue };
+        let Some((name, udid)) = last(&rest).filter(|(_, udid)| is_udid(udid)) else { continue };
+        let sim = (name, udid, state == "Booted");
+        match found.iter_mut().find(|s| s.0 == sim.0) {
+            Some(old) if old.2 => {}
+            Some(old) => *old = sim,
+            None => found.push(sim),
+        }
+    }
+    found
+}
+
+/// Runs Xcode's simulator tool. It only exists on a Mac with Xcode; anywhere else every call fails.
+fn simctl(args: &[&str]) -> Res<String> {
+    let out = Command::new("xcrun").arg("simctl").args(args).stdin(Stdio::null()).output().map_err(|_| "iOS simulators need a Mac with Xcode".to_owned())?;
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+    }
+    Err(format!("simctl {}: {}", args[0], String::from_utf8_lossy(&out.stderr).trim()))
+}
+
+fn udid(q: &HashMap<String, String>) -> Res<&str> {
+    q.get("udid").map(String::as_str).filter(|u| is_udid(u)).ok_or("bad udid".into())
+}
+
+/// A touch on an iOS simulator, in points. Apple's tool cannot touch the screen, so this goes through idb.
+fn ios_input(q: &HashMap<String, String>) -> Res<()> {
+    let n = |k| number(q, k).map(|v| v.to_string());
+    let args = match q.get("kind").map_or("", String::as_str) {
+        "tap" => vec!["tap".into(), n("x")?, n("y")?],
+        "swipe" => vec!["swipe".into(), n("x")?, n("y")?, n("x2")?, n("y2")?],
+        "home" => vec!["button".into(), "HOME".into()],
+        _ => return Err("unknown input".into()),
+    };
+    let run = Command::new("idb").arg("ui").args(args).args(["--udid", udid(q)?]).stdin(Stdio::null()).output();
+    match run {
+        Ok(out) if out.status.success() => Ok(()),
+        Ok(out) => Err(format!("idb: {}", String::from_utf8_lossy(&out.stderr).trim())),
+        Err(_) => Err("Touching an iOS simulator from here needs idb: brew install facebook/fb/idb-companion, then pipx install fb-idb. Without it, use the Simulator app's own window.".into()),
+    }
+}
+
+fn ios_conditions(q: &HashMap<String, String>) -> Res<()> {
+    let id = udid(q)?;
+    simctl(&["ui", id, "appearance", if within(q, "dark", 0, 1)? == 1 { "dark" } else { "light" }])?;
+    if let (Some(lat), Some(lon)) = (q.get("lat"), q.get("lon")) {
+        let degrees = |v: &str, max: f64| v.parse::<f64>().ok().filter(|d| d.abs() <= max).ok_or("bad location");
+        simctl(&["location", id, "set", &format!("{},{}", degrees(lat, 90.0)?, degrees(lon, 180.0)?)])?;
+    }
+    Ok(())
+}
+
+/// Streams an iOS simulator's screen as a run of JPEG pictures, which an <img> shows as they arrive.
+fn ios_screen(mut s: TcpStream, id: &str) -> io::Result<()> {
+    if !is_udid(id) {
+        return reply(&mut s, "400 Bad Request", "text/plain", "bad udid");
+    }
+    write!(s, "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
+    let file = env::temp_dir().join(format!("simulacrum-{id}.jpg"));
+    // Until the page goes away (the write fails) or the simulator shuts down (the screenshot fails).
+    while simctl(&["io", id, "screenshot", "--type=jpeg", &file.to_string_lossy()]).is_ok() {
+        let jpeg = fs::read(&file)?;
+        write!(s, "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n", jpeg.len())?;
+        s.write_all(&jpeg)?;
+        s.write_all(b"\r\n")?;
+        thread::sleep(Duration::from_millis(80));
+    }
+    let _ = fs::remove_file(file);
+    Ok(())
 }
 
 // ---- Portal API ----
@@ -345,6 +433,17 @@ fn handle(p: &Portal, mut s: TcpStream) -> io::Result<()> {
         }
         ("GET", "/bezel") => return bezel(s, &arg("file")),
         ("GET", "/api/android/screen") => return p.screen(s, &arg("avd")),
+        ("GET", "/api/ios/screen") => return ios_screen(s, &arg("udid")),
+        ("POST", "/api/ios/start") => udid(&q).and_then(|id| simctl(&["boot", id]).map(drop)),
+        ("POST", "/api/ios/stop") => udid(&q).and_then(|id| simctl(&["shutdown", id]).map(drop)),
+        ("POST", "/api/ios/input") => ios_input(&q),
+        ("POST", "/api/ios/conditions") => ios_conditions(&q),
+        ("POST", "/api/ios/open") => udid(&q).and_then(|id| {
+            let port = number(&q, "port")? as u16;
+            let expo = p.servers().iter().find(|s| s.port == port).ok_or("That dev server is not running")?.expo;
+            // An Expo link needs Expo Go in the simulator: `npx expo start --ios` installs it the first time.
+            simctl(&["openurl", id, &link(port, expo, &arg("route"))?]).map(drop)
+        }),
         ("POST", "/api/android/start") => p.start_emulator(&q),
         ("POST", "/api/android/resize") => p.resize(&q),
         ("POST", "/api/android/load") => load_command(&q).and_then(|c| p.shell(&arg("avd"), &c)),
@@ -488,6 +587,8 @@ struct Running {
     avd: String,
     port: u16,
     pid: u32,
+    /// PC memory it really holds now, in MB.
+    resident: i64,
     ram: u32,
     cores: u32,
 }
@@ -535,39 +636,27 @@ impl Portal {
     /// The dev servers running now. Nothing is configured: they are found by their listening ports, and named after
     /// the folder their program runs in.
     fn servers(&self) -> Vec<Server> {
-        let uid = fs::metadata("/proc/self").map_or(0, |m| m.uid());
-        let sockets: HashMap<u64, u16> = ["/proc/net/tcp", "/proc/net/tcp6"]
-            .iter()
-            .flat_map(|file| listening(&fs::read_to_string(file).unwrap_or_default(), uid))
-            .map(|(port, socket)| (socket, port))
-            .collect();
+        let procs = host::procs();
         let mut found: Vec<Server> = Vec::new();
-        for entry in fs::read_dir("/proc").into_iter().flatten().flatten() {
-            let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
-            let cmdline = String::from_utf8_lossy(&fs::read(entry.path().join("cmdline")).unwrap_or_default()).replace('\0', " ");
-            // Not the portal itself, nor the emulators and adb it runs.
-            if pid == process::id() || ["qemu-system", "/adb ", "crashpad", "/emulator/"].iter().any(|own| cmdline.contains(own)) {
+        for (port, pid) in host::listeners() {
+            let Some(p) = procs.iter().find(|p| p.pid == pid) else { continue };
+            let program = p.cmd.first().and_then(|c| Path::new(c).file_name()).map_or(String::new(), |f| f.to_string_lossy().to_lowercase());
+            // Not the portal itself, nor the emulators and the helpers they run.
+            let ours = pid == process::id() || program.trim_end_matches(".exe") == "adb" || ["qemu-system", "crashpad", "netsimd"].iter().any(|own| program.contains(own));
+            if ours || port == PORT || port == PROXY || found.iter().any(|s| s.port == port) {
                 continue;
             }
-            for fd in fs::read_dir(entry.path().join("fd")).into_iter().flatten().flatten() {
-                let link = fs::read_link(fd.path()).unwrap_or_default();
-                let socket = link.to_str().and_then(|l| l.strip_prefix("socket:[")?.strip_suffix(']')?.parse::<u64>().ok());
-                let Some(&port) = socket.and_then(|s| sockets.get(&s)) else { continue };
-                if port == PORT || port == PROXY || found.iter().any(|s| s.port == port) {
-                    continue;
-                }
-                // A port that did not answer is asked again later: a server may listen before it is ready.
-                let known = self.probed.lock().unwrap().get(&port).copied().filter(|(of, ok, when)| *of == pid && (*ok || when.elapsed() < Duration::from_secs(30)));
-                let http = known.map_or_else(|| speaks_http(port), |k| k.1);
-                if known.is_none() {
-                    self.probed.lock().unwrap().insert(port, (pid, http, Instant::now()));
-                }
-                let dir = fs::read_link(entry.path().join("cwd")).unwrap_or_default();
-                // A dev server runs in its project's folder; tools that run from the home folder or / are not one.
-                if http && dir != self.home && dir.parent().is_some() {
-                    let folder = dir.file_name().map_or("server".into(), |f| f.to_string_lossy().into_owned());
-                    found.push(Server { name: format!("{folder} :{port}"), port, expo: cmdline.contains("expo") });
-                }
+            // A dev server runs in its project's folder; tools that run from the home folder or the root are not one.
+            let Some(dir) = p.cwd.as_ref().filter(|d| **d != self.home && d.parent().is_some()) else { continue };
+            // A port that did not answer is asked again later: a server may listen before it is ready.
+            let known = self.probed.lock().unwrap().get(&port).copied().filter(|(of, ok, when)| *of == pid && (*ok || when.elapsed() < Duration::from_secs(30)));
+            let http = known.map_or_else(|| speaks_http(port), |k| k.1);
+            if known.is_none() {
+                self.probed.lock().unwrap().insert(port, (pid, http, Instant::now()));
+            }
+            if http {
+                let folder = dir.file_name().map_or("server".into(), |f| f.to_string_lossy().into_owned());
+                found.push(Server { name: format!("{folder} :{port}"), port, expo: p.cmd.iter().any(|a| a.contains("expo")) });
             }
         }
         found.sort_by_key(|s| s.port);
@@ -583,13 +672,11 @@ impl Portal {
     /// by an earlier portal are found too, and adding a phone never moves another one's port.
     fn running(&self) -> Vec<Running> {
         let mut found = Vec::new();
-        for entry in fs::read_dir("/proc").into_iter().flatten().flatten() {
-            let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else { continue };
-            let Ok(raw) = fs::read(entry.path().join("cmdline")) else { continue };
-            let Some((avd, port, ram, cores)) = emulator_args(&String::from_utf8_lossy(&raw)) else { continue };
+        for p in host::procs() {
+            let Some((avd, port, ram, cores)) = emulator_args(&p.cmd.join("\0")) else { continue };
             let setting = |key| self.avd_setting(&avd, key).map_or(0, |v| megabytes(&v));
             let (ram, cores) = (if ram > 0 { ram } else { setting("hw.ramSize") }, if cores > 0 { cores } else { setting("hw.cpu.ncore") });
-            found.push(Running { avd, port, pid, ram, cores: cores.min(self.cores) });
+            found.push(Running { avd, port, pid: p.pid, resident: p.resident, ram, cores: cores.min(self.cores) });
         }
         found.sort_by_key(|r| r.port);
         found
@@ -602,15 +689,8 @@ impl Portal {
     /// PC memory (MB) a new emulator may take: what is free now, less what running emulators were promised but have
     /// not touched yet, less a reserve for everything else.
     fn usable(&self, running: &[Running]) -> i64 {
-        let promised: i64 = running
-            .iter()
-            .map(|r| {
-                let statm = fs::read_to_string(format!("/proc/{}/statm", r.pid)).unwrap_or_default();
-                let resident = statm.split(' ').nth(1).and_then(|p| p.parse::<i64>().ok()).unwrap_or(0) * 4 / 1024;
-                (i64::from(r.ram) - resident).max(0)
-            })
-            .sum();
-        meminfo("MemAvailable") - promised - RESERVE_MB
+        let promised: i64 = running.iter().map(|r| (i64::from(r.ram) - r.resident).max(0)).sum();
+        host::memory().1 - promised - RESERVE_MB
     }
 
     fn adb(&self, port: u16) -> Command {
@@ -652,10 +732,16 @@ impl Portal {
             })
             .collect();
         let host = format!(
-            "{{\"ram\":{},\"usable\":{},\"threads\":{},\"cores\":{},\"single\":{},\"multi\":{}}}",
-            meminfo("MemTotal"), self.usable(&running), self.threads, self.cores, self.score.0, self.score.1
+            "{{\"ram\":{},\"usable\":{},\"limits\":{LIMITS},\"threads\":{},\"cores\":{},\"single\":{},\"multi\":{}}}",
+            host::memory().0, self.usable(&running), self.threads, self.cores, self.score.0, self.score.1
         );
-        format!("{{\"servers\":[{}],\"avds\":[{}],\"host\":{host}}}", servers.join(","), avds.join(","))
+        // Empty anywhere but a Mac with Xcode.
+        let ios: Vec<String> = simctl(&["list", "devices", "available"])
+            .map_or(Vec::new(), |text| parse_simctl(&text))
+            .iter()
+            .map(|(name, udid, booted)| format!("{{\"name\":{},\"udid\":{},\"booted\":{booted}}}", json(name), json(udid)))
+            .collect();
+        format!("{{\"servers\":[{}],\"avds\":[{}],\"ios\":[{}],\"host\":{host}}}", servers.join(","), avds.join(","), ios.join(","))
     }
 
     /// Boots a phone with the memory, cores and speed limit asked for, creating its emulator the first time.
@@ -671,6 +757,7 @@ impl Portal {
         }
         let (ram, cores) = (within(q, "ram", 1024, 65536)?, within(q, "cores", 1, 64)?.min(self.cores));
         let quota = match within(q, "quota", 0, 100)? {
+            _ if !LIMITS => 0,
             0 => 0,
             percent => percent.max(5), // the kernel's smallest slice of the 20 ms period used
         };
@@ -822,8 +909,7 @@ impl Portal {
         for _ in 0..2 {
             if !consoles.contains_key(avd) {
                 let connect = |port| -> io::Result<TcpStream> {
-                    let home = env::var("HOME").unwrap_or_default();
-                    let token = fs::read_to_string(Path::new(&home).join(".emulator_console_auth_token"))?;
+                    let token = fs::read_to_string(self.home.join(".emulator_console_auth_token"))?;
                     let mut s = TcpStream::connect(("127.0.0.1", port))?;
                     s.set_nodelay(true)?;
                     writeln!(s, "auth {}", token.trim())?;
@@ -933,7 +1019,28 @@ mod tests {
    0: 00000000:1F91 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 5512 1 0000 100 0 0 10 0
    1: 0100007F:1538 00000000:0000 0A 00000000:00000000 00:00000000 00000000   999        0 77 1 0000 100 0 0 10 0
    2: 0100007F:9C40 0100007F:1F91 01 00000000:00000000 00:00000000 00000000  1000        0 88 1 0000 100 0 0 10 0";
-        assert_eq!(listening(table, 1000), vec![(8081, 5512)]); // not another user's, and not a connection
+        assert_eq!(host::listening(table, 1000), vec![(8081, 5512)]); // not another user's, and not a connection
+        let lsof = "p412\nn*:8081\nn[::1]:5173\np977\nn127.0.0.1:3000\n";
+        assert_eq!(host::parse_lsof(lsof), vec![(8081, 412), (5173, 412), (3000, 977)]);
+        let netstat = "\r\nActive Connections\r\n\r\n  Proto  Local Address          Foreign Address        State           PID\r\n  TCP    0.0.0.0:8081           0.0.0.0:0              LISTENING       4120\r\n  TCP    [::1]:5173             [::]:0                 ABHÖREN         77\r\n  TCP    127.0.0.1:50211        127.0.0.1:8081         ESTABLISHED     900\r\n";
+        assert_eq!(host::parse_netstat(netstat), vec![(8081, 4120), (5173, 77)]);
+        // The real thing: this test's own listening port is found, with this program as its owner.
+        let mine = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = mine.local_addr().unwrap().port();
+        assert!(host::listeners().contains(&(port, process::id())));
+        let me = host::procs().into_iter().find(|p| p.pid == process::id()).unwrap();
+        assert!(me.cwd.is_some() && !me.cmd.is_empty() && me.resident > 0);
+        assert!(host::memory().0 > host::memory().1 && host::memory().1 > 0 && host::cores() > 0);
+    }
+
+    #[test]
+    fn ios_simulators_are_read() {
+        let list = "== Devices ==\n-- iOS 18.6 --\n    iPhone 17 Pro (11111111-2222-3333-4444-555555555555) (Booted) \n    iPad mini (A17 Pro) (AAAAAAAA-2222-3333-4444-555555555555) (Shutdown) \n-- iOS 26.0 --\n    iPhone 17 Pro (99999999-2222-3333-4444-555555555555) (Shutdown) \n    iPhone Air (BBBBBBBB-2222-3333-4444-555555555555) (Shutdown) \n    Broken (not-a-udid) (Shutdown)\n";
+        let sims = parse_simctl(list);
+        assert_eq!(sims.len(), 3);
+        assert_eq!(sims[0], ("iPhone 17 Pro".into(), "11111111-2222-3333-4444-555555555555".into(), true)); // the booted one wins
+        assert_eq!(sims[1].0, "iPad mini (A17 Pro)");
+        assert!(udid(&q(&[("udid", "x; reboot")])).is_err() && ios_input(&q(&[("kind", "tap"), ("x", "1;"), ("y", "2"), ("udid", "11111111-2222-3333-4444-555555555555")])).is_err());
     }
 
     #[test]

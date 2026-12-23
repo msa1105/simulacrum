@@ -5,7 +5,7 @@ fn main() {
     println!("cargo:rerun-if-changed=web");
     println!("cargo:rerun-if-changed=tsconfig.json");
     let out = env::var("OUT_DIR").unwrap();
-    let status = Command::new("node_modules/.bin/tsc")
+    let status = Command::new(if cfg!(windows) { r"node_modules\.bin\tsc.cmd" } else { "node_modules/.bin/tsc" })
         .args(["--outDir", &out])
         .status()
         .expect("TypeScript is missing: run `npm install` once in this folder");
