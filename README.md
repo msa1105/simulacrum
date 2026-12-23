@@ -45,7 +45,7 @@ Nothing is configured per project. Start your dev server as usual and Simulacrum
 <tr>
 <td width="50%" valign="top">
 
-### 📱 230+ devices, real frames
+### 📱 230+ devices, accurate frames
 iPhones, iPad, every Samsung S, Z, A, Note and Tab, Pixels and more, each in its own frame with a colour menu.
 
 </td>
@@ -208,9 +208,6 @@ Put a PNG with a see-through screen in `bezels/` and add a line to `web/devices.
 Every picture is named `<device> - <colour> - <Folded|Unfolded|Cover> - <width>x<height>.png` (colour and state
 are optional; the size is the picture's own, so a small one is easy to spot). A picture whose name starts with a
 catalogue device's name is found by itself, and several colours give that device a colour menu.
-Sources: Apple's design resources, Samsung's [Galaxy Emulator Skins](https://developer.samsung.com/galaxy-emulator-skin)
-(every S, Z, A, Tab and Note model, cut out of Samsung's backdrop), [Hoverify](https://tryhoverify.com/tools/device-frames/)
-and hand-made ones. `./setup-bezels.sh <folder>` copies more in, including Apple's `.dmg` packs.
 
 ## 📄 License
 
