@@ -170,7 +170,7 @@ Now start your app's dev server the way you always do (`npx expo start`, `npm ru
 |---|---|---|---|
 | Web previews of every device | ✓ | ✓ | ✓ |
 | Android emulators with each phone's memory and cores | ✓ | ✓ | ✓ |
-| Android emulators held to each phone's **speed** | ✓ | ✕ | ✕ |
+| Android emulators held to each phone's **speed** | ✓ from outside | ✓ from inside Android | ✓ from inside Android |
 | Real iOS simulators (iPhone, iPad) | ✕ | ✓ with Xcode | ✕ |
 | Finds your dev servers by itself | ✓ | ✓ | ✓ |
 | MCP server for agents | ✓ | ✓ | ✓ |
@@ -181,7 +181,8 @@ Now start your app's dev server the way you always do (`npx expo start`, `npm ru
 <summary><b>Linux</b></summary>
 
 - Turn on hardware virtualisation (KVM); the Android emulator needs it.
-- Holding a phone to its chip's speed uses control groups through `systemd-run`, so it needs systemd.
+- Holding a phone to its chip's speed uses control groups through `systemd-run`, so it needs systemd. Without
+  systemd, start Simulacrum with `SIMULACRUM_SPEED=android` to slow phones from inside Android, as macOS and Windows do.
 
 </details>
 
@@ -199,7 +200,8 @@ Now start your app's dev server the way you always do (`npx expo start`, `npm ru
   Without idb the page shows the screen and you use the Simulator app's own window to touch it.
 - **Not simulated:** a simulator runs at the Mac's speed with the Mac's memory, on every tool, Xcode included. Dark
   mode and location work; network speed, text size and load do not.
-- Android phones run at the emulator's full speed on a Mac: macOS has no way to hold an emulator's cores back.
+- macOS has no way to hold an emulator's cores back from outside, so phones are slowed from inside Android. See
+  [What Is Real and What Is Not](#-what-is-real-and-what-is-not).
 
 </details>
 
@@ -210,7 +212,8 @@ Now start your app's dev server the way you always do (`npx expo start`, `npm ru
   hypervisor driver) so emulators are fast; Android Studio offers this during setup.
 - If PowerShell refuses to run the setup script, allow it for this window first:
   `Set-ExecutionPolicy -Scope Process RemoteSigned`.
-- Android phones run at the emulator's full speed: Windows cannot hold each of an emulator's cores back.
+- Windows cannot hold each of an emulator's cores back from outside, so phones are slowed from inside Android. See
+  [What Is Real and What Is Not](#-what-is-real-and-what-is-not).
 - There is no iOS simulator for Windows. iPhones and iPads are web previews.
 
 </details>
@@ -246,13 +249,19 @@ Each device says this about itself: ✓ real, ≈ approximate, ✕ not simulated
 - **Android phones are real emulators** running your app in Expo Go. Each is created the first time you boot it
   (about 5 GB of disk each) with the phone's screen size, memory and core count, at most this PC's physical cores.
   All of them run standard Android 16, not the version or maker's skin the phone shipped with.
-- **Speed is approximate, and Linux only.** Each of the phone's cores is held to a share of a PC core, from the ratio of rough
+- **Speed is approximate.** Each of the phone's cores is held to a share of a PC core, from the ratio of rough
   Geekbench 6 scores in `web/devices.ts`. An emulator with no limit already runs like a mid-range phone (about 40
   frames a second scrolling a real app, measured on an S24 Ultra), so only chips slower than that are held back, and
   faster phones are badged "slower than the real phone". Nothing is held below 20%: under that Android itself stops
   responding, so the slowest phones (Galaxy A12) run faster here than in the hand.
-  `SIMULACRUM_PC_SCORE=single,multi` sets this PC's score (default 2650,10000). On macOS and Windows nothing is held
-  back and phones are badged "speed not simulated".
+  `SIMULACRUM_PC_SCORE=single,multi` sets this PC's score (default 2650,10000).
+- **How a core is held back depends on the system.** Linux limits the emulator's processor threads from outside. macOS
+  and Windows cannot, so there a small task inside Android takes each core away for a time in proportion to what the
+  phone's programs just used. Measured on a 4-core phone: work that should take 1.25, 2, 2.9 and 5 times as long took
+  1.24 to 1.29, 2.05, 2.85 to 3.0 and 5.0 times (on Linux in this mode; the task is the same on macOS and Windows but
+  has not been run there). An idle phone costs a few percent of one PC core. Two limits: a short burst
+  on an idle core runs at full speed and is paid for just after, and the emulator image must allow root (the
+  `google_apis` image the setup script installs does; Play Store images do not, and get a warning badge).
 - **A phone that does not fit in memory is not booted.** It needs its memory plus 1 GB, and 2 GB stays free for the PC.
   With real specs only one or two flagships fit at once; turn **Real RAM and CPU** off for 2 GB phones.
 - **On a Mac with Xcode, iPhones and iPads are Apple's iOS simulators**: real iOS, at the Mac's speed and memory.
