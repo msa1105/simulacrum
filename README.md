@@ -175,7 +175,7 @@ Now start your app's dev server the way you always do (`npx expo start`, `npm ru
 | Finds your dev servers by itself | ✓ | ✓ | ✓ |
 | MCP server for agents | ✓ | ✓ | ✓ |
 | Setup script | `setup-android.sh` | `setup-android.sh` | `setup-android.ps1` |
-| Tested by the author | ✓ | not yet | not yet |
+| Tested by the author | ✓ | ✕ | ✕ |
 
 <details>
 <summary><b>Linux</b></summary>
