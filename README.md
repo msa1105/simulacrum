@@ -39,6 +39,11 @@ phone's screen, memory and core count. Everything else is a framed web preview. 
 
 Nothing is configured per project. Start your dev server as usual and Simulacrum finds it.
 
+I built this because I was tired of doing multi-device testing on several different platforms just to ensure that my 
+applications were working as intended.
+
+I hope this helps anyone else encountering the same problems!
+
 ## ✨ Key Features
 
 <table>
