@@ -1,42 +1,119 @@
-<div align="center">
+<p align="center">
+  <img src="docs/logo.svg" width="120" alt="Simulacrum logo"/>
+</p>
 
-# Simulacrum
+<h1 align="center">Simulacrum: Every Phone on Your Desk, Without the Desk</h1>
 
-**Every phone on your desk, without the desk.**
+<p align="center">
+  <b>One command to test your app on hundreds of phones at once, by hand or by agent</b>
+</p>
 
-Test your app on hundreds of phones at once, in the browser, with real Android emulators,
-real device frames and an MCP server so your AI agent can do the tapping.
+<p align="center">
+  <img src="https://img.shields.io/badge/Rust-no%20crates-b7410e?style=flat&logo=rust&logoColor=white" alt="Rust, no crates">
+  <img src="https://img.shields.io/badge/Page-TypeScript-3178c6?style=flat&logo=typescript&logoColor=white" alt="TypeScript">
+  <img src="https://img.shields.io/badge/Android-real%20emulators-3ddc84?style=flat&logo=android&logoColor=white" alt="Real Android emulators">
+  <img src="https://img.shields.io/badge/MCP-12%20tools-6b4fbb?style=flat" alt="MCP, 12 tools">
+  <img src="https://img.shields.io/badge/Platform-Linux-333?style=flat&logo=linux&logoColor=white" alt="Linux">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow?style=flat" alt="MIT licence"></a>
+</p>
 
-![Rust](https://img.shields.io/badge/Rust-no_crates-b7410e?logo=rust&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-page-3178c6?logo=typescript&logoColor=white)
-![MCP](https://img.shields.io/badge/MCP-12_tools-6b4fbb)
-![Platform](https://img.shields.io/badge/platform-Linux-333?logo=linux&logoColor=white)
-![License](https://img.shields.io/badge/license-MIT-2ea44f)
+<p align="center">
+  <a href="#-key-features">Features</a> &nbsp;&middot;&nbsp;
+  <a href="#-demo">Demo</a> &nbsp;&middot;&nbsp;
+  <a href="#-quick-start">Quick Start</a> &nbsp;&middot;&nbsp;
+  <a href="#-mcp-for-agents">MCP</a> &nbsp;&middot;&nbsp;
+  <a href="#-what-is-real-and-what-is-not">Honesty</a> &nbsp;&middot;&nbsp;
+  <a href="#-adding-a-phone">Add a phone</a> &nbsp;&middot;&nbsp;
+  <a href="#-license">License</a>
+</p>
 
-<img src="docs/screenshot.png" alt="Simulacrum showing one app on an iPhone 18 Pro, iPhone Air, an unfolded iPhone Duo and an iPad mini, with a performance panel" width="100%">
+<p align="center">
+  <img src="docs/demo.gif" width="900" alt="Demo: one app on an iPhone 18 Pro, an iPhone Duo and a Galaxy Z Fold7 emulator. The Duo and the Fold unfold, the Fold scrolls, dark mode switches on and the performance panel opens."/>
+</p>
 
-</div>
+## 💡 What Is Simulacrum?
 
-## Why
+Testing a mobile app on one phone tells you about one phone. Simulacrum is a local page that puts the same screen
+of your app on as many devices as your PC can hold, side by side. Android devices are **real emulators** with each
+phone's screen, memory and core count. Everything else is a framed web preview. It tells you which is which.
 
-Testing a mobile app on one phone tells you about one phone. Simulacrum puts the same screen on as many devices as
-your PC can hold, side by side, and is honest about which parts are real.
+Nothing is configured per project. Start your dev server as usual and Simulacrum finds it.
 
-| | |
-|---|---|
-| **Zero setup per project** | Start your dev server as usual. Simulacrum finds every dev server running on the PC by itself. |
-| **Real Android** | Each Android device is a real emulator with that phone's screen, memory, core count and (roughly) its speed. |
-| **230+ devices** | iPhones, iPad, every Samsung S, Z, A, Note and Tab, Pixels and more, each in its own frame and colours. |
-| **Foldables fold** | Unfold a Z Fold and the real Android screen changes size, so your layout reacts as it would in the hand. |
-| **Test conditions** | Slow network, large text, dark mode, a location, CPU and memory pressure, one switch each. |
-| **Built for agents** | An MCP server lets an AI agent boot phones, open your app, tap, type, read errors and take screenshots. |
-| **Small** | One Rust file with no crates, a TypeScript page with no framework. |
+## ✨ Key Features
 
-<div align="center">
-<img src="docs/bezels.png" alt="Six device frames: iPhone 18 Pro, Galaxy Z Fold8 unfolded, Pixel 11 Pro XL, Galaxy Z Fold2, iPhone Air and Galaxy S26 Ultra" width="100%">
-</div>
+<table>
+<tr>
+<td width="50%" valign="top">
 
-## Quick start
+### 📱 230+ devices, real frames
+iPhones, iPad, every Samsung S, Z, A, Note and Tab, Pixels and more, each in its own frame with a colour menu.
+
+</td>
+<td width="50%" valign="top">
+
+### 🤖 Real Android
+Each Android device boots as an emulator with that phone's screen, memory, cores and, roughly, its speed.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🪭 Foldables fold
+Unfold a Galaxy Z Fold and the real Android screen changes size, so your layout reacts as it would in the hand.
+
+</td>
+<td valign="top">
+
+### 🔌 Zero setup per project
+Every dev server running on the PC is listed by itself: Expo opens in Expo Go, anything else in the phone's browser.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🌦 Test conditions
+Slow network, large text, dark mode, a location, processor and memory pressure. One switch each.
+
+</td>
+<td valign="top">
+
+### 🧠 Built for agents
+An MCP server lets an AI agent boot phones, open your app, tap, type, read errors and take screenshots.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 📈 Performance panel
+The last minute of processor and memory use per device, measured inside Android.
+
+</td>
+<td valign="top">
+
+### 🪶 Small
+One Rust file with no crates and a TypeScript page with no framework.
+
+</td>
+</tr>
+</table>
+
+## 🎬 Demo
+
+<p align="center">
+  <img src="docs/screenshot.png" width="100%" alt="Simulacrum showing one app on an iPhone 18 Pro, iPhone Air, an unfolded iPhone Duo and an iPad mini, with the performance panel"/>
+</p>
+
+<p align="center">
+  <img src="docs/bezels.png" width="100%" alt="Six device frames: iPhone 18 Pro, Galaxy Z Fold8 unfolded, Pixel 11 Pro XL, Galaxy Z Fold2, iPhone Air and Galaxy S26 Ultra"/>
+</p>
+
+The clip at the top is also in the repo as a video: [`docs/demo.mp4`](docs/demo.mp4). The app in it is a made-up
+coffee shop page. The Galaxy Z Fold7 is a real emulator; the iPhones are web previews.
+
+## 🚀 Quick Start
 
 You need Linux, [Rust](https://rustup.rs), Node 24 or newer, and the Android SDK (emulator, platform-tools and the
 Android 36 `google_apis` x86_64 system image) with hardware virtualisation (KVM) on.
@@ -51,13 +128,19 @@ cargo run --release    # then open http://localhost:4000
 Now start your app's dev server the way you always do (`npx expo start`, `npm run dev`, ...). It appears under
 **Dev server**, named after its folder and port. Tick devices on the left and they load your app.
 
-- **Which servers are listed?** Every port one of your programs listens on that answers HTTP, unless the program
-  runs from your home folder.
+<details>
+<summary><b>Which servers are listed, and other details</b></summary>
+
+- Every port one of your programs listens on that answers HTTP is listed, unless the program runs from your home
+  folder.
 - **Expo** servers open in Expo Go on the Android phones; any other server opens in the phone's browser.
 - Emulators keep running when Simulacrum stops; shut them down from their cards.
+- `SIMULACRUM_PC_SCORE=single,multi` sets this PC's Geekbench 6 score, which phone speeds are scaled against.
 - Checks: `cargo test`, `npm test`, `npm run check`.
 
-## For agents (MCP)
+</details>
+
+## 🔌 MCP for Agents
 
 `mcp.mjs` is an MCP server that drives the Android emulators through the running Simulacrum. It needs only Node.
 
@@ -81,7 +164,7 @@ Claude Code started inside this folder finds it by itself, through `.mcp.json`.
 Agents reach the Android emulators only. Web previews (iPhone, iPad) live in the browser page.
 `SIMULACRUM_URL` points the MCP server at a Simulacrum on another port.
 
-## What is real and what is not
+## 🧪 What Is Real and What Is Not
 
 Each device says this about itself: ✓ real, ≈ approximate, ✕ not simulated. Hover a mark for the reason.
 
@@ -102,7 +185,7 @@ Each device says this about itself: ✓ real, ≈ approximate, ✕ not simulated
 - The PC's graphics chip draws the emulators. `SIMULACRUM_GPU=auto` lets the emulator choose (it picks slow software
   drawing on this PC).
 
-## Test conditions (right-hand panel)
+## 🌦 Test Conditions
 
 - **Load**: busy loops on the phone's cores and a share of its free memory filled, inside Android. Previews are
   slowed further.
@@ -110,7 +193,7 @@ Each device says this about itself: ✓ real, ≈ approximate, ✕ not simulated
 - **Performance** shows the last minute of processor and memory use per device. Emulator figures come from inside
   Android and leave out the encoder of Simulacrum's own screen stream.
 
-## Using it
+## 🖱 Using It
 
 - The mouse is a finger everywhere: click to tap, drag to scroll or swipe.
 - **Go on all** opens one screen (for example `/store/1`) on every device.
@@ -119,7 +202,7 @@ Each device says this about itself: ✓ real, ≈ approximate, ✕ not simulated
 - A red count on a device lists the errors its app reported.
 - There is an old friend hiding behind the search box: try its model number.
 
-## Adding a phone
+## 🧩 Adding a Phone
 
 Put a PNG with a see-through screen in `bezels/` and add a line to `web/devices.ts`; the screen is found automatically.
 Every picture is named `<device> - <colour> - <Folded|Unfolded|Cover> - <width>x<height>.png` (colour and state
@@ -129,7 +212,7 @@ Sources: Apple's design resources, Samsung's [Galaxy Emulator Skins](https://dev
 (every S, Z, A, Tab and Note model, cut out of Samsung's backdrop), [Hoverify](https://tryhoverify.com/tools/device-frames/)
 and hand-made ones. `./setup-bezels.sh <folder>` copies more in, including Apple's `.dmg` packs.
 
-## License
+## 📄 License
 
 The code is [MIT](LICENSE) licensed: use it, change it, share it.
 
